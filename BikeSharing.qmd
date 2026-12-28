@@ -1,0 +1,872 @@
+---
+title: "Partial Replication of [Bicycle Sharing in Seattle](https://amber.rbind.io/2016/11/10/bicyclesseattle/)"
+date: last-modified
+date-format: "[Last modified on] MMMM DD, YYYY HH:mm:ss zzz"
+format: 
+  html:
+    theme: cosmo  # zephyr pulse, sketchy, default, cosmo, vapor etc
+author:
+  - name: Beck Tolle
+    email: tollerl@appstate.edu
+    affiliation:
+      - name: Appalachian State University
+        city: Boone
+        state: NC  
+        url: https://www.appstate.edu/
+abstract: >
+  This is a replication of select portions of Amber Thomas's original post [Bicycle Sharing in Seattle](https://amber.rbind.io/2016/11/10/bicyclesseattle/) from November 10, 2016.
+keywords:
+  - R
+  - data viz
+license: "CC BY"  
+code-fold: false
+---
+
+![Someone is bikepacking!](./pics/bikePacking.jpg)
+
+
+# Introduction
+
+
+
+This is an exploration of bicycle-sharing data in the city of Seattle, WA (USA) from **October 2014 - April 2015** not the data Amber used that was **October 2014 - August 2016**. I hope to eventually combine this data with other forms of ride-sharing and transportation in the city, but this will be the first step.
+
+Time to get started!
+
+```{r}
+#| label: "setup"
+#| include: false
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE, comment = NA, fig.align = "center")
+```
+
+## Loading Necessary Packages
+
+```{r}
+#| label: "needed"
+# For data manipulation and tidying
+library(dplyr)
+library(lubridate)
+library(tidyr)
+
+# For mapping
+library(ggmap)
+library(mapproj)
+
+# For data visualizations
+library(ggplot2)
+
+# For modeling and machine learning
+library(caret)
+```
+
+## Importing Data
+
+All of the data can be downloaded from [Kaggle](https://www.kaggle.com/pronto/cycle-share-dataset). This project contains 3 data sets and each file is imported and inspected independently using the `read.csv()` function.
+
+:::{.callout-warning}
+The data from [Kaggle](https://www.kaggle.com/pronto/cycle-share-dataset) is not the same data that was originally analyzed by Amber.  Specifically, the number of rows in the `trip` dataset downloaded from Kaggle is 50,793 compared to the 236,065 rows Amber analyzes.  The Pronto web site for Seattle is no longer available. 
+:::
+
+
+```{r}
+station <- read.csv(file = "./data/station.csv",
+                    header = TRUE,
+                    stringsAsFactors = FALSE)
+
+trip <- read.csv(file = "./data/trip.csv",
+                 header = TRUE,
+                 stringsAsFactors = FALSE)
+
+weather <- read.csv(file = "./data/weather.csv",
+                    header = TRUE,
+                    stringsAsFactors = FALSE)
+```
+
+Ok, let's take a look at each of these data files.
+
+### Data Structures and Variables
+
+#### `station`
+
+```{r}
+#| echo: false
+glimpse(station)
+```
+
+There are 9 variables in the data `station` data frame:
+
+1. `station_id`: The individual ID number for a bike station
+
+2. `name`: The name of that station ID, also appears to be the rough location of the station
+
+3. `lat`: The latitude of the station
+
+4. `long`: The longitude of the station
+
+5. `install_date`: Date that station was placed in service (MM/DD/YYYY format)
+
+6. `install_dockcount`: Number of docks (bike positions) at each station on the installation date
+
+7. `modification_date`: Date that station was modified, resulting in a change in location or dock count (MM/DD/YYYY format)
+
+8. `current_dockcount`: Number of docks at each station on 8/31/2016
+
+9. `decommission_date`: Date that station was placed out of service (MM/DD/YYYY format)
+
+#### `trip`
+```{r}
+#| echo: false
+glimpse(trip)
+```
+
+There are 12 variables in the `trip` data frame:
+
+1. `trip_id`: An identification number assigned to each trip (from one bike station to another)
+
+2. `starttime`: The time and date that a bike was borrowed from a station (in MM/DD/YYYY HH:MM format)
+
+3. `stoptime`: The time and date that a bike was returned to a station (in MM/DD/YYYY HH:MM format)
+
+4. `bikeid`: The identification number for a specific bike
+
+5. `tripduration`: Time of trip (measured in seconds)
+
+6. `from_station_name`: The name of the station where the bike was borrowed from
+
+7. `to_station_name`: The name of the station where the bike was returned to
+
+8. `from_station_id`: The ID number of the station where the bike was borrowed from
+
+9. `to_station_id`: The ID number of the station where the bike was returned to
+
+10. `usertype`: Indicates whether the user was a `Member'' (i.e., someone with a monthly or annual membership to Pronto!) or a`Short-Term Pass Holder’’ (i.e., someone who purchased a 24 hour or 3 day pass)
+
+11. `gender`: The gender of the rider (if known)
+
+12. ``birthyear`: The year that the rider was born
+
+#### `weather`
+```{r}
+#| echo: false
+glimpse(weather)
+```
+There are 21 variables in the weather data frame:
+
+1. `Date`: The date in MM/DD/YYYY format
+2. `Max_Temperature_F`: The maximum temperature that day (in degrees F)
+3. `Mean_Temperature_F`: The average temperature that day (in degrees F)
+4. `Min_TemperatureF` : The minimum temperature that day (in degrees F)
+5. `Max_Dew_Point_F`: The maximum dew point (in degrees F)
+6. `MeanDew_Point_F`: The average dew point (in degrees F)
+7. `Min_Dewpoint_F` : The minimum dew point (in degrees F)
+8. `Max_Humidity`: The maximum humidity (in %)
+9. `Mean_Humidity`: The average humidity (in %)
+10. `Min_Humidity`: The minimum humidity (in %)
+11. `Maximum_Sea_Level_Pressure_In` : The maximum atmospheric pressure at sea level (in inches of mercury)
+12. `Mean_Sea_Level_Pressure_In`: The average atmospheric pressure at sea level (in inches of mercury)
+13. `Min_Sea_Level_Pressure_In`: The minimum atmospheric pressure at sea level (in inches of mercury)
+14. `Max_Visibility_Miles`: The maximum visibility (in miles)
+15. `Mean_Visibility_Miles`: The average visibility (in miles)
+16. `Min_Visibility_Miles`: The minimum visibility (in miles)
+17. `Max_Wind_Speed_MPH`: The maximum sustained wind speed (in miles per hour)
+18. `Mean_Wind_Speed_MPH`: The average sustained wind speed (in miles per hour)
+19. `Max_Gust_Speed_MPH`: The maximum gust wind speed (in miles per hour)
+20. `Precipitation_In`: The amount of precipitation (measured in inches)
+21. `Events`: Weather events that occurred that day (e.g., rain, fog, snow, thunderstorm etc.)
+
+# Data Visulazations
+
+## Exploring the `station` Dataset
+
+Since the `station` dataset was the first one imported, let’s start with a little exploration there. First of all, how many unique stations are we dealing with?
+
+```{r}
+S1 <- station |>   
+  summarize(nds = n_distinct(station_id))
+S1
+```
+
+There are 58 different stations. ?@fig-map1 shows where the stations are located.
+
+```{r}
+station |>
+  group_by(station_id) |> 
+  head()
+station_locs <- station |>
+  group_by(station_id) |> 
+  select(station_id, lat, long)
+station_locs
+```
+
+```{r}
+#| label: fig-map1
+#| fig-cap: "Seattle bike station locations"
+# Load the correct map
+# mymap <- get_map(location = "Seattle", maptype = "roadmap", zoom = 12)
+
+# Plot a single point for each Station ID
+# ggmap(mymap) + geom_point(aes(x = long, y = lat), data = station_locs, 
+#    alpha = 0.7, color = "darkred", size = 2)
+```
+
+So it looks like all of the stations are located near the Lower Queen Anne, Belltown, International District, Capitol Hill and University of Washington areas. ?@fig-mymap2 provides a more zoomed-in view of the bike station locations.
+
+```{r}
+#| label: fig-mymap2
+#| fig-cap: "Zoomed in view of Seattle bike station locations"
+# mymap2 <- get_map(location = c(lon = -122.32, lat = 47.63),
+                    # maptype = "roadmap", zoom = 13)
+# Plot a single point for each Station ID
+# ggmap(mymap2) + geom_point(
+#   aes(x = long, y = lat),
+#   data = station_locs,
+#   alpha = 0.5,
+#   color = "red",
+#   size = 2
+# )
+```
+
+The bike locations appear clustered in ?@fig-mymap2. It would be interesting to know the order the stations were added.
+
+### Station Installations
+
+First, let’s convert those character-string date objects to actual dates using the `lubridate` package.
+
+```{r}
+station$install_date <- mdy(station$install_date)
+# How many times were new stations installed?
+station |>  
+  summarise(n_distinct(install_date))
+
+# How many stations were installed on each date?
+station |>  
+  group_by(install_date) |>  
+  summarise(count = n()) |>  
+  arrange(install_date)
+
+```
+
+The majority (86.21%) of the stations were added on opening day. ?@fig-mymap3 shows the location of the original bike stations and ?@fig-mymap4 shows the location and date additional bike stations were added.
+```{r, results = "asis"}
+#| label: fig-mymap3
+#| fig-cap: "Original bike stations"
+# Plot a single point for each Station ID originally installed 2014-10-13
+# ggmap(mymap2) +
+#   geom_point(
+#     aes(x = long, y = lat),
+#     data = subset(station, install_date == "2014-10-13"),
+#     alpha = 0.5,
+#     color = "red",
+#     size = 2
+#   )
+```
+```{r}
+#| label: fig-mymap4
+#| fig-cap: "Subsequently added bike stations"
+# ggmap(mymap2) +
+#   geom_point(
+#     aes(
+#       x = long,
+#       y = lat,
+#       color = factor(install_date)
+#     ),
+#     data = subset(station, install_date != "2014-10-13"),
+#     size = 3
+#   ) +
+#   theme(
+#     legend.position = c(0.95, 0.05),
+#     legend.justification = c(0.95, 0.05)
+#   ) +
+#   labs(color = "Install Date")
+```
+
+So they added more stations throughout the district that they serve, instead of adding several new stations to a single neighborhood all at once. Good to know.
+
+The number of bikes parked at each station (as of August 31, 2016) is shown in [Figure 1](https://stat-ata-asu.github.io/BikeSharing/BikeSharing.html#fig-nbs).
+
+::: {.callout-tip}
+Map `current_dockcount` to `x` and use `geom_bar()`.
+:::
+```{r}
+#| echo = FALSE
+ggplot(station, aes(x=current_dockcount))+
+    geom_bar(fill="purple", color= "black")+
+  labs(x= "Number of bikes per station", y= "count")+
+  theme_classic()+
+  scale_x_continuous(breaks = c(0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28))
+
+```
+
+##### Figure 1: Bar graph showing that most bike stations currently house between 14 and 20 bikes.
+
+Well that’s weird, some of the stations have a dock count of 0. I’m assuming they didn’t start that way. Let’s calculate the change in dock count from station installation to August 31, 2016 and plot it in ?@fig-change.
+```{r}
+dock_change <- station  |>
+  group_by(station_id)  |>
+  select(station_id, long, lat, ends_with("dockcount")) |>
+  mutate(dock_change = current_dockcount - install_dockcount)
+```
+11 stations lost bike docks, 39 stayed the same, and 8 stations gained docks.
+```{r}
+xtabs(~ dock_change, data = dock_change)
+```
+
+### Current Station Size
+?@fig-size examines the current size of each station.
+<br>
+<br>
+So it looks like the biggest stations tend to be on the outskirts of the rest. Where there are several stations in close proximity, there tend to be fewer bike docks at each station. That makes sense, logically speaking. If you go to a station and there is no bike to rent, you can easily go to another nearby, assuming there is another nearby. In areas where the stations are more secluded, it’s more important that there be bikes and open spaces readily available for users.
+<br>
+<br>
+Alright, I’m feeling good about exploring this dataset. Time to check out the trip dataset!
+
+## Exploring the `trip` dataframe
+
+A `glimpse` of the `trip` data frame is provided below.
+
+```{r}
+#| echo: FALSE
+glimpse(trip)
+```
+Great, so there are quite a few things that we can potentially look at using this dataset by itself. Let’s start with the number of trips per day since Pronto! began opening bike stations. To do that, we need to recode our start date/times as `POSIXct` objects. We’ll use the `lubridate` package for this.
+```{r}
+# Make the start and stop dates into POSIXct objects
+trip_2 <- trip |>
+  mutate(start_dt = mdy_hm(starttime),
+         stop_dt = mdy_hm(stoptime))
+
+# Recode the dates
+trip_2 <- trip_2 |>
+  mutate(start_date = paste(month(start_dt),
+         day(start_dt), year(start_dt), sep = "/"))
+trip_2$start_date <- mdy(trip_2$start_date)
+
+trip_2 <- trip_2 |>
+  mutate(stop_date = paste(month(stop_dt),
+         day(stop_dt), year(stop_dt), sep = "/"))
+trip_2$stop_date <- mdy(trip_2$stop_date)
+```
+
+Great! The number of rides per day is shown in [Figure 2](https://stat-ata-asu.github.io/BikeSharing/BikeSharing.html#fig-ntpd).
+
+::: {.callout-tip}
+Count the number of trips each day by first using `group_by(start_date)`. Then plot the number of trips each day versus the `start_date`.
+:::
+
+```{r}
+#| echo = FALSE
+trip_3 <- trip_2 %>%
+  group_by(start_date)%>%
+  count(start_date)
+ggplot(trip_3, aes(x= start_date, y= n))+
+      geom_line()+
+      geom_smooth()+
+      theme_bw()+
+      labs(x= "Date", y= "Number of trips per day")
+
+```
+##### Figure 2: Line graph with LOESS smoother showing daily fluctuations in the number of trips made per day.
+
+### Plotting Trips Per Month (By Season)
+
+First, we create a “Year-Month” variable as well as a “Season” variable.
+```{r}
+start_date_ym <- trip_2  |>
+  mutate(
+    ym = paste(year(start_date),
+               month(start_date),
+               sep = "/"),
+    Season = case_when(
+      ym %in% c("2014/10", "2014/11") ~ "Fall",
+      ym %in% c("2014/12", "2015/1", "2015/2") ~ "Winter",
+      ym %in% c("2015/3", "2015/4", "2015/5") ~ "Spring"
+    )
+  )
+```
+
+Now plot. I think I’ll plot this by month but color it by season (where December, January, and February are “Winter”, March, April, and May are “Spring”, and October, and November are “Fall”).
+
+::: {.callout-tip}
+Count the number of trips each month of the seasons by first using `group_by(ym, Season)`. Then plot the number of trips per month versus `ym`.
+:::
+```{r, echo = FALSE}
+start_date_ym2 <- start_date_ym %>%
+  group_by(ym, Season)%>%
+  summarize(n= n())
+ggplot(start_date_ym2, aes(x=ym, y=n, color= Season))+
+  geom_point()+
+         geom_line(aes(group=1))+
+  theme_bw()+
+  labs(x= "Date", y= "Number of trips per month")
+```
+##### Figure 3: Line graph showing the number of trips taken per month over the course of the year and colored by season.
+
+Well the kaggle data is quite different from the data used by Amber!
+
+### Average Trip Duration
+
+Great! I wonder how the average trip duration fluctuates over this time period.
+
+```{r}
+# Convert Trip Duration from Seconds to Minutes
+Trip_Duration_Month <- start_date_ym |>
+  mutate(trip_duration_min = tripduration / 60) |>
+  group_by(ym) |>
+  select(ym, trip_duration_min, Season) |>
+  summarize(Avg = mean(trip_duration_min),
+            sd = sd(trip_duration_min)) |>
+  mutate(
+    se = sd / sqrt(n()),
+    Season = case_when(
+      ym %in% c("2014/10", "2014/11") ~ "Fall",
+      ym %in% c("2014/12", "2015/1", "2015/2") ~ "Winter",
+      ym %in% c("2015/3", "2015/4", "2015/5") ~ "Spring"
+    )
+  )
+```
+
+Now to plot the average trip duration (in minutes) ($\pm SE$), with colors indicating seasons.
+
+::: {.callout-tip}
+Use the information created in `Trip_Duration_Month` to create a scatter plot of `Avg` versus `ym` with `Season` mapped to `color`. Add the error bars using `geom_errorbar()`.
+:::
+
+```{r, echo = FALSE}
+ggplot(Trip_Duration_Month, aes(ym, Avg, color= Season))+
+  geom_point()+
+  geom_line(aes(group=1))+
+         geom_errorbar(aes(ymin=Avg-se, ymax=Avg+se))+
+  theme_bw()+
+  labs(x= "Date", y= "Duration of Average Trip (minutes)")
+```
+
+##### Figure 4: A line graph showing the duration (with standard error bars) of the average trip per month, colored for each season.
+
+### Number of Trips by Day of Week
+
+I wonder if people are using this service to commute to/from work. Let’s look at the number of trips by day of the week.
+<br>
+<br>
+First, let’s create a Day of the Week variable.
+```{r}
+start_date_ym$wd <- wday(start_date_ym$start_date, label = TRUE)
+```
+
+::: {.callout-tip}
+Count the number of trips each day by first using `group_by(wd)`.
+:::
+
+```{r, echo=FALSE}
+start_date_ym3 <- start_date_ym %>%
+  group_by(wd)%>%
+  summarize(n=n())
+ggplot(start_date_ym3, aes(x= wd, y=n))+
+         geom_point()+
+  geom_line(group=1)+
+         theme_bw()+
+         labs(x= "Day of the Week", y= "Number of Trips")
+```
+
+##### Figure 5: A line graph showing number of trips taken by day of the week. There are more trips taken Monday - Friday.
+
+Ok, so there are definitely more trips during the week than on the weekends. I wonder if this varies by season too.
+
+::: {.callout-tip}
+Count the number of trips each day by first using `group_by(wd, Season)`.
+:::
+
+```{r, echo= FALSE}
+start_date_ym4 <- start_date_ym %>%
+  group_by(wd, Season)%>%
+  count(wd)
+
+ggplot(start_date_ym4, aes(wd, n, color=Season, group=Season))+
+  geom_point()+
+  geom_line()+
+  theme_bw()+
+  labs(x= "Date", y= "Number of trips")
+```
+###### Figure 6: Line graph with a line for each season showing the number of trips taken by day of the week.
+
+So it looks like usage is some what consistent across Winter and Spring, at least as far as the number of trips are concerned.
+
+### Number of Trips by Time of Day
+
+How about time of day? Are people using the bikes around commuting times during the week and later in the day on weekends?
+
+:::{.callout-tip}
+Count the number of trips every hour in `start_date_ym` by first using `group_by(Hour = hour(start_dt), Season, wd)`. Use `facet_wrap(vars(wd))`. To move the legend from the left of the graph to the top use `theme(legend.position = "top"`).
+:::
+
+```{r}
+start_date_ym5 <- start_date_ym %>%
+  group_by(Hour=hour(start_dt), Season, wd)%>%
+  summarize(n=n())
+ggplot(start_date_ym5, aes(Hour, n, color=Season, group=Season))+
+  geom_point()+
+  geom_line()+
+  facet_wrap(vars(wd))+
+    theme_bw()+
+  theme(legend.position = "top")+
+  labs(x="Hour of Day", y= "Number of trips")
+         
+```
+##### Figure 7: Seven, side-by-side graphs one for each day of the week. Each has a separate line for each of the three seasons, showing activity by hour of the day. Weekdays have spikes during rush hour and weekends are consistent throughout the day.
+
+Wow, looks like regardless of the season, people are commuting to/from work using this service (there’s a spike between 8 and 10 AM and another between 4 and 7 PM Monday through Friday). But the weekends seem to be popular between 10 AM and 6 PM.
+
+### Number of Trips by Member Type
+
+I wonder if different types of members (those who have a membership vs. those that bought a 24 hour or 3 day pass) vary in the number of trips they take.
+
+If I were to guess, I’d think the short-term passes would be ideal for tourists or people looking for a quick weekend trip, whereas members may be more likely to continue using the service year-round. Let’s check out my assumptions by plotting, once again colored by season.
+
+:::{.callout-tip}
+Remove the missing `usertype` using `filter()`. Count the number of trips each month after using `group_by(ym, Season, usertype)`.
+:::
+
+```{r, echo = FALSE}
+start_date_ym6 <- start_date_ym %>%
+  filter(usertype != "")%>%
+  group_by(ym, Season, usertype)%>%
+  summarise(n=n())
+ggplot(start_date_ym6, aes(ym, n, shape=usertype, color=Season, group=usertype))+
+  geom_point()+
+  geom_line()+
+  theme_bw()+
+  labs(x= NULL, y= "Total number of trips per month")
+
+```
+##### Figure 8: Line graph with 2 lines, one showing the number of trips per month, colored by season, for members, and one showing the number of trips per month, colored by season, for short-term pass holders. The shape is similar, but short-term passholders take fewer trips every month.
+
+Different types of users (Member, Short-Term Pass Holder) seem to follow similar patterns of usage.
+
+### Trip Duration by Member Type
+
+While it may seem that the trip duration shouldn’t vary widely by member type, a historical understanding of Pronto!’s pricing structure may make you reconsider that assumption. You see, while you have to purchase either an annual membership ($85/year), a 24-Hour Pass ($8) or a 3-Day Pass ($16) there is still a cap on the duration of your trip. For members, any ride under 45 minutes is free, but any ride going over 45 minutes will incur a fee of $2 for every additional 30 minutes. For short-term users, any ride under 30 minutes is free, but going over that time limit would cost you an additional $2 for the first 30 minutes and $5 for each additional 30 minutes after that!
+
+Let’s see if these time limits cause differing behaviors in our users.
+
+```{r}
+start_date_ym |>  
+   filter(usertype != "") |>
+   group_by(usertype) |>  
+   summarize(Trips = n()) |>
+   knitr::kable()  
+```
+
+```{r}
+start_date_ym <- start_date_ym |>  
+   filter(usertype != "") |>  
+   mutate(tripduration_min = tripduration/60)
+```
+
+```{r, warning=FALSE, echo=FALSE}
+ggplot(start_date_ym, aes(tripduration_min, fill=usertype, group=usertype))+
+  geom_histogram(color='black')+
+    facet_wrap(vars(usertype))+
+  scale_x_continuous(limit= c(0,100))+
+  theme_bw()+
+  labs(x= "Trip Duration (minutes)", y= "Number of Trips")+
+  guides(fill="none")
+
+```
+
+##### Figure 9: Two side-by-side histograms, showing member and short term pass holder trip duration with a black dotted line indicating the time when fees start accruing. Short-Term Pass Holders take a wider range of trip lengths and pay more fees.
+
+Ok, so our members are pretty good about making sure that they return their bike before they incur extra charges, but the short-term pass holders frequently go over their time limit. I wonder how the cost of a trip varies for members and pass holders. Let’s try to calculate the cost of a trip.
+
+Need to compute cost properly!
+
+```{r}
+start_date_ym <- start_date_ym  |>
+  mutate(cost = ifelse(usertype == "Member" & tripduration_min <= 45, 0,
+    ifelse(usertype == "Member" & tripduration_min > 45 & tripduration_min <= 75, 2,
+      ifelse(usertype == "Member" & tripduration_min > 75, (2 + 2 * ceiling((tripduration_min - 75) / 30)),
+        ifelse(usertype == "Short-Term Pass Holder" & tripduration_min <= 30, 0,
+          ifelse(usertype == "Short-Term Pass Holder" & tripduration_min > 30 & tripduration_min < 60, 2,
+            ifelse(usertype == "Short-Term Pass Holder" & tripduration_min > 60, (2 + 5 * ceiling((tripduration_min - 60) / 30)), NA
+            )
+          )
+        )
+      )
+    )
+  ))
+```
+
+That was a complicated nested if/else statement! Let’s see how much these folks are paying in additional fees!
+
+:::{.callout-tip}
+Only show fees using a bar graph where `cost > 0`.
+:::
+
+```{r, echo=FALSE}
+start_date_ym7 <- start_date_ym %>%
+  filter(cost > 0)
+
+ggplot(start_date_ym7, aes(cost, fill=usertype, group=usertype))+
+  geom_bar()+
+    facet_wrap(vars(usertype))+
+  theme_bw()+
+  labs(x= "Additional Fees ($)", y= "count")+
+  guides(fill="none")
+```
+
+##### Figure 10: Two bar graphs side by side, showing member and short-term pass holder fee paying behavior. Short-term pass holders pay more fees.
+
+Looks like short-term pass holders (who are already paying a higher price per day of biking), are also paying lots of extra fees. This could be because they are unfamiliar with the pricing structure and don’t realize they need to return their bike to a station within 30 minutes without getting charged. It is also possible that short-term users may be tourists who don’t know their way around as easily, and thus can’t find their way to a station within the time limit.
+
+`Member Demographics`
+
+We only seem to have age and gender information about people who have an annual Pronto! membership, so we can at least take a look at what types of people use this service.
+
+Let’s look first at age.
+```{r}
+start_date_ym <- start_date_ym |>
+  mutate(age = year(start_dt) - birthyear)
+start_date_ym |>
+  summarize(q25 = quantile(age, .25, na.rm = TRUE), q75 = quantile(age, .75, na.rm = TRUE))
+```
+
+```{r}
+ggplot(data = start_date_ym, aes(x = age)) +
+  geom_histogram(
+    fill = "lightblue",
+    color = "black",
+    binwidth = 2
+  ) +
+  theme_bw() +
+  labs(x = "Age in years")
+```
+##### Figure 11: Histogram showing that the middle 50% of riders are between the ages of 28 and 41.
+My first instinct here is to say “Wow! There’s a lot of 30-somethings that use this service!” But this figure (and these data) may be a little misleading. You see, we don’t have any sort of Rider ID number, meaning we can’t take “individual activity level” into account. So we can’t tell if the tallest spike is because 6 very athletic 28-year-olds went on 1,000 trips each, or if 100 people went on 60 trips each, or if there were 6,000 28-year-olds who each only used the service once.
+
+The same problem would arise if we looked at gender, so I’m just going to move beyond demographics.
+
+### Skip the Trip Routes
+
+## Exploring the Weather Dataset
+
+Now that I’ve visualized all that I can think of in terms of the “trips”” dataset, it’s time to take a brief look at the weather dataset.
+
+Let’s get a quick reminder of what we’re looking at here.
+
+Rows: 689
+Columns: 21
+$ Date                       <chr> "10/13/2014", "10/14/2014", "10/15/2014", "…
+$ Max_Temperature_F          <int> 71, 63, 62, 71, 64, 68, 73, 66, 64, 60, 62,…
+$ Mean_Temperature_F         <int> 62, 59, 58, 61, 60, 64, 64, 60, 58, 58, 55,…
+$ Min_TemperatureF           <int> 54, 55, 54, 52, 57, 59, 55, 55, 55, 57, 50,…
+$ Max_Dew_Point_F            <int> 55, 52, 53, 49, 55, 59, 57, 57, 52, 55, 49,…
+$ MeanDew_Point_F            <int> 51, 51, 50, 46, 51, 57, 55, 54, 49, 53, 47,…
+$ Min_Dewpoint_F             <int> 46, 50, 46, 42, 41, 55, 53, 50, 46, 48, 44,…
+$ Max_Humidity               <int> 87, 88, 87, 83, 87, 90, 94, 90, 87, 88, 86,…
+$ Mean_Humidity              <int> 68, 78, 77, 61, 72, 83, 74, 78, 70, 81, 76,…
+$ Min_Humidity               <int> 46, 63, 67, 36, 46, 68, 52, 67, 58, 67, 62,…
+$ Max_Sea_Level_Pressure_In  <dbl> 30.03, 29.84, 29.98, 30.03, 29.83, 29.96, 2…
+$ Mean_Sea_Level_Pressure_In <dbl> 29.79, 29.75, 29.71, 29.95, 29.78, 29.90, 2…
+$ Min_Sea_Level_Pressure_In  <dbl> 29.65, 29.54, 29.51, 29.81, 29.73, 29.80, 2…
+$ Max_Visibility_Miles       <int> 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10,…
+$ Mean_Visibility_Miles      <int> 10, 9, 9, 10, 10, 8, 10, 10, 10, 6, 10, 10,…
+$ Min_Visibility_Miles       <int> 4, 3, 3, 10, 6, 2, 6, 5, 6, 2, 10, 8, 6, 10…
+$ Max_Wind_Speed_MPH         <int> 13, 10, 18, 9, 8, 10, 10, 12, 15, 14, 15, 8…
+$ Mean_Wind_Speed_MPH        <int> 4, 5, 7, 4, 3, 4, 3, 5, 8, 8, 9, 4, 6, 12, …
+$ Max_Gust_Speed_MPH         <chr> "21", "17", "25", "-", "-", "-", "18", "-",…
+$ Precipitation_In           <dbl> 0.00, 0.11, 0.45, 0.00, 0.14, 0.31, 0.00, 0…
+$ Events                     <chr> "Rain", "Rain", "Rain", "Rain", "Rain", "Ra…
+
+Great, let’s change the Date variable to a `POSIXct` object, and make the `Events` variable factors.
+
+```{r}
+# Adjusting the Date Variable
+weather$Date <- mdy(weather$Date)
+
+# Adjusting the Events Variable
+weather$Events <- as.factor(weather$Events)
+```
+
+Great. Now how many weather events are there?
+
+```{r}
+levels(weather$Events)
+```
+
+Wow! So mostly combinations of rain.
+
+Let’s combine a few of these things that seem to represent the same event.
+
+```{r}
+weather$Events <- gsub("Fog , Rain|Fog-Rain", "Fog-Rain", weather$Events)
+weather$Events <- gsub("Rain , Snow|Rain-Snow", "Rain-Snow",
+    weather$Events)
+weather$Events <- gsub("Rain , Thunderstorm|Rain-Thunderstorm",
+    "Rain-TS", weather$Events)
+weather$Events <- as.factor(weather$Events)
+levels(weather$Events)
+```
+
+```{r}
+summary(weather)
+```
+
+Ok, so we have one `NA` for `Mean_Temperature_F`, `Max_Gust_Speed_MPH` seems to be represented as a character vector because it has `-` representing `NA` values, and we have 361 unlabelled `Events`.
+
+Max Gust Speed should be the easiest one to fix, so we’ll start there.
+
+```{r}
+weather$Max_Gust_Speed_MPH <- gsub("-", 0, weather$Max_Gust_Speed_MPH)
+
+weather$Max_Gust_Speed_MPH <- as.numeric(weather$Max_Gust_Speed_MPH)
+
+summary(weather$Max_Gust_Speed_MPH)
+```
+
+Great! We changed any absent values for Maximum Gust Speed to 0 MPH and changed the variable type to a number. Uh oh, looks like there are still 185 `NA` values for Max Gust Speed. That’s a lot to try to replace. I would normally suggest generating a model that could try to predict those values based on other known values, but for now, we’ll just leave it alone.
+
+Since there is only one missing Mean Temperature, it seems the easiest way to fill in the hole is to look up what the average temperature was that day. Note: I certainly would not recommend this if it were any more than one <i>missing</i> value.
+
+```{r}
+weather[which(is.na(weather$Mean_Temperature_F)), 1]
+```
+
+Ok, so we’re looking for the Mean Temperature on February 14, 2016 in the zipcode 98101 (according to dataset documentation). Looks like the mean temperature that day was 50 degrees F.
+
+Time to substitute in that value.
+
+```{r}
+weather[490, "Mean_Temperature_F"] <- 50
+```
+
+Perfect. Now what to do with the unlabelled `Event` categories. The dataset `ReadMe` file from Pronto! doesn’t include any information about this weather dataset. The only thing I can think to do is refer to the Event as `Other`.
+
+```{r}
+weather$Events <- gsub("^$", "Other", weather$Events)
+weather$Events <- as.factor(weather$Events)
+```
+
+Ok, we’re in good shape. Now to do a few quick visualizations.
+
+```{r, echo=FALSE}
+ggplot(weather, aes(Date, Min_TemperatureF))+
+  geom_line()+
+  scale_y_continuous(limits=c(20,100))+
+  theme_bw()+
+  labs(x="Date", y="Minimum Temperature (F)")+
+  ggtitle("Minimum")
+```
+
+##### Figure 12: Line graph showing fluctuating daily minimum temperatures in Seattle
+```{r, echo=FALSE}
+ggplot(weather, aes(Date, Mean_Temperature_F))+
+  geom_line()+
+  scale_y_continuous(limits=c(20,100))+
+  theme_bw()+
+  labs(x="Date", y="Mean Temperature (F)")+
+  ggtitle("Mean")
+
+```
+##### Figure 13: Line graph showing fluctuating daily mean temperatures in Seattle
+
+```{r, echo=FALSE}
+ggplot(weather, aes(Date, Max_Temperature_F))+
+  geom_line()+
+  scale_y_continuous(limits=c(20,100))+
+  theme_bw()+
+  labs(x="Date", y="Max Temperature (F)")+
+  ggtitle("Max")
+```
+##### Figure 14: Line graph showing fluctuating daily maximum temperatures in Seattle
+
+### Events
+
+```{r, echo=FALSE}
+ggplot(weather, aes(Events))+
+  geom_bar()+
+  theme_bw()+
+  labs(x="Events", y="count")
+```
+#####Figure 15: Bar graph showing that the most common weather events were Rain and Other.
+
+### Combining Weather and Trip Datasets
+
+Good, so we can now see some parts of the weather data. Let’s combine the weather data with our trip data. Let’s try a `left join` from the `dplyr` package.
+
+```{r}
+# Make a copy of the data frame
+trip_3 <- trip_2
+
+# Change column name in trip_3 to match weather dataset
+trip_3$Date <- trip_3$start_date
+
+# Left join the trip and weather dataframes by date.
+trip_weather <- left_join(trip_3, weather, by = "Date")
+# summary(trip_weather)
+```
+
+### Mean Temperature vs. Number of Trips
+
+Ok. Now let’s see how the number of trips per day is influenced by weather (mean temperature, rounded to the nearest 5 degrees F).
+
+:::{.callout-tip}
+First compute a new variable `RoundedTemp` that has `Mean_Temperature_F` rounded to the nearest 5 degrees. Next, group by `RoundedTemp` to count the number of trips before plotting the data.
+:::
+
+```{r, echo=FALSE}
+weather2 <- trip_weather %>%
+  mutate(RoundedTemp = 5*round(Mean_Temperature_F/5))%>%
+  group_by(RoundedTemp)%>%
+  summarize(n=n())
+ggplot(weather2, aes(RoundedTemp, n))+
+  geom_line()+
+  theme_bw()+
+  labs(x="Temperature (Rounded to nearest 5 degress F", y="Number of Trips")
+```
+##### Figure 16: Line graph showing that the number of trips peaks when temperatures are around 50 degrees with higher or lower temperatures resulting in fewer rides.
+
+Interesting! There are more trips when the weather is 50 F. I would have thought that to be too cold to want to ride. However, this figure may be influenced by the overall number of days that exhibited each mean temperature. Let us standardize.
+
+```{r}
+T1 <- trip_weather  |>  
+  mutate(RoundedTemp = round(Mean_Temperature_F/5)*5)  |>
+  group_by(RoundedTemp)  |>  
+  summarize(n = n(), Days = n_distinct(Date))  |>  
+  mutate(Ratio = n/Days)
+T1
+```
+
+```{r, echo=FALSE}
+ggplot(T1, aes(RoundedTemp, Ratio))+
+  geom_line()+
+  theme_bw()+
+  labs(x="Temperature (rounded to nearest 5 F")
+```
+
+So when we standardize our measurements, correcting for the number of days that actually reached each temperature, we see a steady increase in the number of trips until around 65 F. People are more likely to ride a bike when it’s warm outside.
+
+### Precipitation vs. Number of Trips
+
+If you’ve ever heard of Seattle, you probably hear that it rains all the time there. Let’s see if that has an impact on the number of trips taken in a day.
+
+We’ll start with a figure standardized for number of days at a precipitation level, rounded to the nearest 0.2 inches.
+
+```{r}
+T2 <- trip_weather |>  
+  mutate(RoundedPrecip = round(Precipitation_In / 0.2)*0.2) |>
+  group_by(RoundedPrecip) |>  
+  summarize(n = n(), Days = n_distinct(Date)) |>  
+  mutate(Ratio = n/Days)
+T2
+```
+
+```{r, echo=FALSE}
+ggplot(T2, aes(RoundedPrecip, Ratio))+
+  geom_line()+
+  theme_bw()+
+  labs(x="Percipitation (rounded to nearest 0.2 inches", y= "Number of Trips/Number of Days at Precipitation Level")
+```
+
+##### Figure 18: Line graph showing that the number of trips dropped as the precipitation level increased.
+
+Looks like even Seattleites have a limit when it comes to riding a bike in the rain. The more it rained, the fewer trips were taken per day.6;lyu09ki'
+	
+
